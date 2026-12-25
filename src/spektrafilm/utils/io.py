@@ -275,6 +275,11 @@ def save_image_oiio(
     cctf_encoding : bool, default True
         Whether the pixels carry the color space's encoding transfer
         function. Affects which ICC variant is embedded (encoded vs linear).
+
+    Raises
+    ------
+    OSError
+        If OpenImageIO cannot create, open, write, or close the output.
     """
     # Extract image dimensions and number of channels
     height, width, nchannels = image_data.shape
@@ -338,14 +343,27 @@ def save_image_oiio(
     # Create an ImageOutput for writing the file
     out = oiio.ImageOutput.create(filename)
     if not out:
-        raise IOError("Could not create output image: " + filename)
+        raise IOError(f"Could not create output image: {filename}: {oiio.geterror()}")
     
+    primary_error = None
     try:
-        out.open(filename, spec)
+        if not out.open(filename, spec):
+            raise IOError(f"Could not open output image: {filename}: {out.geterror()}")
         # Write the image data; write_image accepts the NumPy array directly.
-        out.write_image(data_to_write)
+        if not out.write_image(data_to_write):
+            raise IOError(f"Could not write output image: {filename}: {out.geterror()}")
+    except BaseException as exc:
+        primary_error = exc
+        raise
     finally:
-        out.close()
+        try:
+            if not out.close():
+                raise IOError(f"Could not close output image: {filename}: {out.geterror()}")
+        except Exception as close_error:
+            if primary_error is None:
+                raise
+            # Keep the original operation and diagnostic if cleanup also fails.
+            primary_error.add_note(f"Also failed to close output image: {close_error}")
 
 ################################################################################
 # Neutral filter values
