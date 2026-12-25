@@ -50,6 +50,32 @@ def read_image_metadata(filename: str) -> ImageMetadata | None:
     )
 
 
+# A DNG's primary IFD mixes camera information with raw sensor data,
+# preview layout and offsets into the original file.
+_DNG_IMAGE_CONTENT = frozenset({
+    "Make", "Model", "Artist", "Copyright", "ImageDescription", "Rating", "RatingPercent",
+    "UniqueCameraModel", "LocalizedCameraModel", "CameraSerialNumber", "LensInfo",
+    "ExposureTime", "FNumber", "ISOSpeedRatings", "FocalLength",
+})
+
+
+def _rendered_exif(source: exiv2.ExifData) -> exiv2.ExifData:
+    """Keep capture metadata without identifying rendered RGB as a DNG."""
+    if "Exif.Image.DNGVersion" not in source and "Exif.Image.DNGBackwardVersion" not in source:
+        return source
+
+    result = exiv2.ExifData()
+    for datum in source:
+        group = datum.groupName()
+        if (
+            (group == "Image" and datum.tagName() in _DNG_IMAGE_CONTENT)
+            or group in {"Photo", "GPSInfo"}
+            or exiv2.ExifTags.isMakerGroup(group)
+        ):
+            result.add(datum)
+    return result
+
+
 def write_image_metadata(
     filename: str,
     source_metadata: ImageMetadata | None = None,
@@ -59,7 +85,7 @@ def write_image_metadata(
 ) -> None:
     """Write metadata to an image file after pixel data has been saved.
 
-    Copies any source EXIF, IPTC and XMP tags, then sets overridden tags
+    Copies source EXIF (excluding DNG raster data), IPTC and XMP, then sets overrides
     (Orientation, DateTime, Software, pixel dimensions). When
     ``saving_color_space`` is given, also tags the file with the EXIF
     ColorSpace / Interoperability fields that match the saved color space and
@@ -97,7 +123,7 @@ def write_image_metadata(
     destination.readMetadata()
 
     if source_metadata is not None:
-        destination.setExifData(source_metadata.exif)
+        destination.setExifData(_rendered_exif(source_metadata.exif))
         destination.setIptcData(source_metadata.iptc)
         destination.setXmpData(source_metadata.xmp)
 
