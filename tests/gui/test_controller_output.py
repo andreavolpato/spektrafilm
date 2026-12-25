@@ -138,6 +138,38 @@ def _capture_status(monkeypatch) -> dict[str, object]:
     return captured
 
 
+def test_save_output_layer_reports_backend_failure_before_metadata(monkeypatch) -> None:
+    from spektrafilm.utils import io as io_module
+
+    controller = GuiController(viewer=object(), widgets=object())
+    captured = {}
+    gui_state = make_test_controller_gui_state()
+    gui_state.simulation.workflow.saving_color_space = 'sRGB'
+    gui_state.simulation.workflow.saving_cctf_encoding = True
+    layer = _make_output_layer(
+        np.full((2, 2, 3), 0.5), output_color_space='sRGB', output_cctf_encoding=True,
+    )
+    _configure_save_output(monkeypatch, controller, layer, gui_state, captured)
+    output = SimpleNamespace(
+        open=lambda *args: False,
+        close=lambda: True,
+        geterror=lambda: 'backend open failed',
+    )
+    monkeypatch.setattr(io_module.oiio.ImageOutput, 'create', lambda filename: output)
+    monkeypatch.setattr(
+        controller_module.QMessageBox, 'critical',
+        lambda parent, title, message: captured.setdefault('error', message),
+    )
+
+    def unexpected_metadata(*args, **kwargs):
+        raise AssertionError('Metadata must not be written after pixel output fails')
+
+    monkeypatch.setattr(controller_module, 'write_image_metadata', unexpected_metadata)
+    controller.save_output_layer()
+    assert 'backend open failed' in captured['error']
+    assert 'status' not in captured
+
+
 def _assert_fallback_preview(preview: np.ndarray, status: str, *, expected_status: str) -> None:
     assert preview.dtype == np.uint8
     assert status == expected_status
