@@ -76,6 +76,36 @@ def test_write_metadata_carries_source_tags_and_sets_overrides(tmp_path, monkeyp
     assert exif["Exif.Photo.PixelYDimension"] == "12"
 
 
+@pytest.mark.parametrize("ext", ["tif", "jpg", "png"])
+def test_rendered_image_does_not_inherit_dng_identity_or_raw_subimages(tmp_path, ext):
+    source = _build_source_metadata()
+    source.exif["Exif.Image.DNGVersion"] = "1 4 0 0"
+    source.exif["Exif.Image.DNGBackwardVersion"] = "1 1 0 0"
+    source.exif["Exif.Image.ColorMatrix1"] = "1/1 0/1 0/1 0/1 1/1 0/1 0/1 0/1 1/1"
+    source.exif["Exif.SubImage1.BlackLevel"] = "64/1"
+    source.exif["Exif.Image.Artist"] = "Photographer"
+    source.exif["Exif.Photo.DateTimeOriginal"] = "2025:06:15 12:30:45"
+    original = _read_tags(source.exif)
+
+    filename = str(tmp_path / f"rendered.{ext}")
+    save_image_oiio(filename, np.linspace(0, 1, 12 * 16 * 3).reshape(12, 16, 3), color_space="sRGB")
+    pixels = io_module.load_image_oiio(filename)
+    write_image_metadata(filename, source, saving_color_space="sRGB")
+
+    result = read_image_metadata(filename)
+    exif = _read_tags(result.exif)
+    assert "Exif.Image.DNGVersion" not in exif
+    assert "Exif.Image.DNGBackwardVersion" not in exif
+    assert "Exif.Image.ColorMatrix1" not in exif
+    assert not any(key.startswith("Exif.SubImage") for key in exif)
+    for key in ("Exif.Image.Model", "Exif.Image.Artist", "Exif.Photo.FocalLength", "Exif.Photo.DateTimeOriginal"):
+        assert exif[key] == original[key]
+    assert exif["Exif.Photo.PixelXDimension"] == "16"
+    assert exif["Exif.Photo.PixelYDimension"] == "12"
+    assert _read_tags(source.exif) == original
+    np.testing.assert_array_equal(io_module.load_image_oiio(filename), pixels)
+
+
 def test_save_without_metadata_has_no_exif(tmp_path):
     destination_path = tmp_path / "plain.jpg"
 
