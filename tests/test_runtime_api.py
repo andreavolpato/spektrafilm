@@ -14,6 +14,28 @@ pytestmark = pytest.mark.integration
 
 
 class TestRuntimeApi:
+    def test_update_params_lut_resolution_matches_fresh_pipeline(self, default_params):
+        params = copy.deepcopy(default_params)
+        params.settings.use_enlarger_lut = True
+        params.settings.use_scanner_lut = True
+        params.settings.lut_resolution = 7
+        image = np.array([[[0.02, 0.1, 0.3], [0.3, 0.5, 0.7]]])
+        simulator = Simulator(params)
+        simulator.process(image)
+
+        params.settings.lut_resolution = 11
+        simulator.update_params(params)
+        updated = simulator.process(image)
+        fresh = Simulator(params).process(image)
+
+        np.testing.assert_allclose(updated, fresh, rtol=0.0, atol=1e-12)
+
+    def test_update_reuses_lut_service_at_unchanged_resolution(self, default_params):
+        pipeline = pipeline_module.SimulationPipeline(default_params)
+        service = pipeline._lut_service
+        pipeline.update(copy.deepcopy(default_params))
+        assert pipeline._lut_service is service
+
     def test_simulate_matches_simulator_process(self, small_rgb_image, default_params):
         new_result = simulate(small_rgb_image, default_params)
         direct_result = Simulator(default_params).process(small_rgb_image)

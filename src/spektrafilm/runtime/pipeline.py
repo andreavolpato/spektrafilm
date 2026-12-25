@@ -136,7 +136,9 @@ class SimulationPipeline:
 
     def update(self, params):
         """Update params and re-initialize stages that depend on them."""
-        self.__init__(params, update_params=True)
+        # The LUT service captures the grid size at construction.
+        reuse_luts = self.settings.lut_resolution == params.settings.lut_resolution
+        self.__init__(params, update_params=reuse_luts)
 
     def soft_update(self,
                     exposure_compensation_ev=None,
