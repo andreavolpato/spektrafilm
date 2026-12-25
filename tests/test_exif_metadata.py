@@ -208,6 +208,32 @@ def test_save_image_oiio_skips_icc_when_profile_missing(tmp_path, monkeypatch):
     assert embedded is None
 
 
+@pytest.mark.parametrize("ext", ["jpg", "tif", "png"])
+def test_rendered_image_omits_camera_raw_edits_but_keeps_descriptive_metadata(tmp_path, ext):
+    source = _build_source_metadata()
+    # Model a large edit payload without depending on a private camera file.
+    source.xmp["Xmp.crs.MaskGroupBasedCorrections"] = "x" * 100_000
+    source.xmp["Xmp.crs.Exposure2012"] = "+1.00"
+    source.xmp["Xmp.photoshop.Credit"] = "Studio"
+    source.xmp["Xmp.xmp.Rating"] = "4"
+    original = _read_tags(source.xmp)
+
+    filename = str(tmp_path / f"rendered.{ext}")
+    save_image_oiio(filename, np.full((12, 16, 3), 0.5))
+    write_image_metadata(filename, source, saving_color_space="sRGB")
+
+    result = read_image_metadata(filename)
+    assert _read_tags(result.exif)["Exif.Image.Model"] == "Canon EOS 5D Mark IV"
+    assert _read_tags(result.iptc)["Iptc.Application2.Keywords"] == "dummy"
+    xmp = _read_tags(result.xmp)
+    assert not any(key.startswith("Xmp.crs.") for key in xmp)
+    assert xmp["Xmp.dc.creator"] == "Dummy Creator"
+    assert xmp["Xmp.photoshop.Credit"] == "Studio"
+    assert xmp["Xmp.xmp.Rating"] == "4"
+    assert xmp["Xmp.photoshop.ICCProfile"] == "sRGB"
+    assert _read_tags(source.xmp) == original
+
+
 def test_write_metadata_without_source_still_writes_overrides(tmp_path):
     destination_path = tmp_path / "no_source.jpg"
 

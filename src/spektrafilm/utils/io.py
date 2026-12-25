@@ -71,7 +71,8 @@ def write_image_metadata(
         Path to the output image file (must already exist on disk).
     source_metadata : ImageMetadata, optional
         Metadata returned by ``read_image_metadata`` to copy from the original
-        file. Pass ``None`` when there is no source file.
+        file, excluding Camera Raw edit settings (XMP ``crs``). Pass ``None``
+        when there is no source file.
     saving_color_space : str, optional
         Human-readable name of the color space the pixels were encoded in
         (e.g. ``"sRGB"``, ``"Adobe RGB (1998)"``, ``"Display P3"``).
@@ -99,7 +100,13 @@ def write_image_metadata(
     if source_metadata is not None:
         destination.setExifData(source_metadata.exif)
         destination.setIptcData(source_metadata.iptc)
-        destination.setXmpData(source_metadata.xmp)
+        # Camera Raw adjustments describe the source, not the rendered
+        # pixels. A mask stack can also exceed the JPEG XMP segment limit.
+        xmp = exiv2.XmpData()
+        for datum in source_metadata.xmp:
+            if datum.groupName() != "crs":
+                xmp.add(datum)
+        destination.setXmpData(xmp)
 
     destination_exif = destination.exifData()
 
