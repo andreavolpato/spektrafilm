@@ -21,8 +21,7 @@ new runtime dependency. PyOpenColorIO is required only at test time to
 validate the produced file loads.
 
 M8a + M8b scope: all four topologies (``1lut`` / ``2lut`` / ``3lut`` /
-``4lut``) emit a working config, limited to color-space pairs that have
-direct OCIO BuiltinTransforms (see ``_INPUT_BUILTIN`` / ``_OUTPUT_BUILTIN``).
+``4lut``) use the same input and output color-space transforms.
 Display + View emission (M8c) is still future work.
 
 For multi-LUT topologies the emitter also declares the bundle's
@@ -126,6 +125,23 @@ _COLORSPACE_BUILTIN: dict[str, list[tuple[str, str]]] = {
     ],
 }
 
+# OCIO 2.4 has the Apple Log curve. The combined Apple Log 2 builtin
+# requires 2.6. For AP0 -> camera, invert the Bradford-adapted linear
+# Apple Wide Gamut -> AP0 matrix first, then invert the decoding curve.
+# https://github.com/AcademySoftwareFoundation/OpenColorIO-Config-ACES/blob/main/opencolorio_config_aces/clf/transforms/apple/input/Apple.Input.Linear_Apple_Wide_Gamut_to_ACES2065-1.clf
+_APPLE_WIDE_GAMUT_TO_AP0 = (
+    0.694961049318096, 0.241405268785364, 0.06363368189654, 0,
+    0.0473627464149326, 1.00429592505428, -0.0516586714692157, 0,
+    -0.021989789359883, -0.0289891049714743, 1.05097889433136, 0,
+    0, 0, 0, 1,
+)
+_INPUT_TRANSFORMS = {
+    **_COLORSPACE_BUILTIN,
+    "Apple Log 2": [
+        (_APPLE_WIDE_GAMUT_TO_AP0, "inverse"),
+        ("CURVE - APPLE_LOG_to_LINEAR", "inverse"),
+    ],
+}
 _SUPPORTED_TOPOLOGIES = ("1lut", "2lut", "3lut", "4lut")
 
 
@@ -133,12 +149,12 @@ def is_supported(spec: BundleSpec) -> bool:
     """Cheap predicate for callers that want to decide before emitting.
 
     Returns True iff the emitter can produce a working config for ``spec``:
-    topology is one of ``_SUPPORTED_TOPOLOGIES`` and both input/output
-    spaces appear in the :data:`_COLORSPACE_BUILTIN` table.
+    topology is one of ``_SUPPORTED_TOPOLOGIES`` and both endpoints
+    have a transform for their role.
     """
     return (
         spec.topology in _SUPPORTED_TOPOLOGIES
-        and spec.input_color_space in _COLORSPACE_BUILTIN
+        and spec.input_color_space in _INPUT_TRANSFORMS
         and spec.output_color_space in _COLORSPACE_BUILTIN
     )
 
@@ -153,11 +169,11 @@ def unsupported_reason(spec: BundleSpec) -> str:
             f"OCIO emission does not support topology={spec.topology!r}; "
             f"supported: {list(_SUPPORTED_TOPOLOGIES)}"
         )
-    if spec.input_color_space not in _COLORSPACE_BUILTIN:
+    if spec.input_color_space not in _INPUT_TRANSFORMS:
         return (
             f"input color space {spec.input_color_space!r} has no OCIO "
-            f"BuiltinTransform mapping; supported inputs: "
-            f"{sorted(_COLORSPACE_BUILTIN)}"
+            f"transform mapping; supported inputs: "
+            f"{sorted(_INPUT_TRANSFORMS)}"
         )
     if spec.output_color_space not in _COLORSPACE_BUILTIN:
         return (
@@ -372,12 +388,11 @@ def _io_colorspace_yaml(name: str, *, family: str) -> list[str]:
     """Emit a ColorSpace YAML block for the bundle's input or output side.
 
     ``family`` selects the OCIO ``family:`` field (``"Input"`` or
-    ``"Output"``); everything else — name, alias, encoding, builtin
-    transform chain — comes from the color-space registry lookup.
+    ``"Output"``) and determines whether input-only transforms apply.
     """
     entry = get_color_space(name)
     encoding = _encoding_for_kind(entry.kind)
-    builtins = _COLORSPACE_BUILTIN[name]
+    builtins = (_INPUT_TRANSFORMS if family == "Input" else _COLORSPACE_BUILTIN)[name]
 
     lines = [
         "  - !<ColorSpace>",
@@ -645,9 +660,9 @@ def _log_e_description(wire: LogEWire | None, stage: str) -> str:
 # ---------------------------------------------------------------------------
 
 def _builtin_transform_lines(
-    builtins: list[tuple[str, str]], *, indent: str
+    builtins: list[tuple[str | tuple[float, ...], str]], *, indent: str
 ) -> list[str]:
-    """Emit a list of ``!<BuiltinTransform>`` YAML entries.
+    """Emit builtins and optional row-major 4x4 matrix steps in execution order.
 
     Identity (empty builtins list) falls through to a single
     ``!<MatrixTransform>`` identity so the parent GroupTransform isn't
@@ -660,7 +675,10 @@ def _builtin_transform_lines(
         ]
     out: list[str] = []
     for style, direction in builtins:
-        if direction == "inverse":
+        if isinstance(style, tuple):
+            matrix = ", ".join(map(str, style))
+            out.append(f"{indent}- !<MatrixTransform> {{direction: {direction}, matrix: [{matrix}]}}")
+        elif direction == "inverse":
             out.append(
                 f"{indent}- !<BuiltinTransform> "
                 f"{{style: {_yaml_str(style)}, direction: inverse}}"
