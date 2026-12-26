@@ -470,6 +470,37 @@ register(ColorSpaceEntry("Nikon N-Log", "ITU-R BT.2020", "N-Log",
                                "and the n060 camera-log research."))
 
 
+def _apple_wide_gamut() -> str:
+    """Supply the linear primaries to the runtime's named-space API."""
+    # Apple Log 2 shares the first profile's curve, but not its BT.2020 gamut.
+    # https://github.com/aces-aswf/aces-input-and-colorspaces/blob/main/apple/CSC.Apple.AppleLog2_to_ACES.ctl
+    gamut = colour.RGB_Colourspace(
+        "Apple Wide Gamut",
+        primaries=[[0.725, 0.301], [0.221, 0.814], [0.068, -0.076]],
+        whitepoint=[0.3127, 0.3290],
+        whitepoint_name="D65",
+    )
+    # colour-science 0.4.6/7 ship the curve alone. Keep a host's existing
+    # definition intact, even if it uses a different matrix under this name.
+    key = gamut.name
+    suffix = 0
+    while key in colour.RGB_COLOURSPACES:
+        existing = colour.RGB_COLOURSPACES[key]
+        if all(np.allclose(getattr(existing, attr), getattr(gamut, attr), rtol=0, atol=1e-9)
+               for attr in ("primaries", "whitepoint", "matrix_RGB_to_XYZ", "matrix_XYZ_to_RGB")):
+            return key
+        suffix += 1
+        key = f"Spektrafilm {gamut.name} {suffix}"
+    colour.RGB_COLOURSPACES[key] = gamut
+    return key
+
+
+register(ColorSpaceEntry("Apple Log 2",              _apple_wide_gamut(),   "Apple Log Profile",
+                         "log", ("input",),
+                         short_tag="applelog2",
+                         notes="Apple Log curve with Apple Wide Gamut primaries."))
+
+
 # ---------------------------------------------------------------------------
 # Input exposure gain (n150 revised) — simple linear scaling.
 #

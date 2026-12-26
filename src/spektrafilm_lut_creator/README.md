@@ -19,6 +19,23 @@ The split is deliberate:
   linear-light contract and the encoded, bounded `[0, 1]` world that LUT formats
   demand.
 
+## Choosing an Apple camera input
+
+Use `--input applelog2` (`Apple Log 2`) for Apple Wide Gamut footage and
+`--input applelog` (`Apple Log`) for the original BT.2020 recording. The two
+profiles share a transfer curve, so a gray card alone cannot tell them apart.
+Check the camera setting or clip metadata.
+
+Feed the LUT normalized RGB code values in the selected profile. Let the host
+handle video levels once. If a color-managed timeline has already converted
+the clip, use the space at the LUT input or move the LUT before that conversion.
+No preliminary Rec.2020 transform is needed for Apple Log 2.
+
+The LUT creator registers the linear gamut in the current Python process.
+For custom runtime replays in a fresh process, import the LUT creator's
+`color_spaces` module and use `color_spaces.get("Apple Log 2").primaries`
+for the linear input after decoding the log curve.
+
 ## What lives here
 
 - **Command-line interface** (`cli.py`) — `spektrafilm-lut build` and
