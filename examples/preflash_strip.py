@@ -164,7 +164,7 @@ def make_sheet(photo, point):
         label(x, h + 283, f"Bright bar gap   {gap:.1f}")
         sheet.paste(image.crop((0, h + PATCH, w, h + 2 * PATCH)), (left, h + 311))
         label(x, h + 349, f"18% gray   {gray:.1f}   ({change:+.1f})")
-    label(30, h + 381, f"Detail at 2x from pixel {box[0]}, {box[1]}   /   synthetic bars and gray below"
+    label(30, h + 381, f"Detail at 2x from preview pixel {box[0]}, {box[1]}   /   synthetic bars and gray below"
           "   /   8-bit sRGB luma   /   gray change from straight print", 14)
     return sheet
 
@@ -175,7 +175,7 @@ def main():
     parser.add_argument("--linear-prophoto-tiff", type=Path, default=PORTRAIT,
                         help="Declare an upright float32 linear ProPhoto RGB TIFF")
     parser.add_argument("--point", nargs=2, type=float, default=(1, 0), metavar=("X", "Y"),
-                        help="Detail center from 0 to 1, measured from the top left")
+                        help="Detail center in the resized preview, from 0 to 1 from the top left")
     args = parser.parse_args()
     if args.output.suffix.lower() != ".png" or args.output.exists():
         parser.error("Choose a new .png file")
